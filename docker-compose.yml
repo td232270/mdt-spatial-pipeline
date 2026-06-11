@@ -79,21 +79,39 @@ services:
       - ./spark_scripts:/opt/spark_scripts
 
   # 6. SPARK WORKER (Tự build)
-  spark-worker:
+  # 6.1. SPARK WORKER SỐ 1
+  spark-worker-1:
     build:
       context: .
       dockerfile: Dockerfile.spark
+    container_name: mdt_spark_worker_1
     environment:
-      # Kích hoạt Delta Lake Catalog cho Worker
       - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
       - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
-    # Lệnh dưới đây gán Worker vào Master, cấp 2 Cores và 2GB RAM
-    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 4G
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 2G
+    ports:
+      - "8082:8081" # Web UI của Worker 1
     volumes:
       - ./spark_scripts:/opt/spark_scripts
     depends_on:
       - spark-master
 
+  # 6.2. SPARK WORKER SỐ 2
+  spark-worker-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    container_name: mdt_spark_worker_2
+    environment:
+      - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
+      - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 2G
+    ports:
+      - "8083:8081" # Web UI của Worker 2
+    volumes:
+      - ./spark_scripts:/opt/spark_scripts
+    depends_on:
+      - spark-master
   # 9. MINIO (Object Storage giả lập HDFS/S3 cho Data Lake)
   minio:
     image: minio/minio:latest
