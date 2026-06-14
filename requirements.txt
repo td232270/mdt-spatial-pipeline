@@ -6,3 +6,6 @@ great_expectations==0.15.50
 keplergl
 paramiko
 apache-airflow-providers-sftp
+trino
+pandas
+psycopg2-binary

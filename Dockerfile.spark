@@ -19,7 +19,8 @@ RUN pip install --no-cache-dir \
     great_expectations==0.15.50 \
     geopandas \
     psycopg2-binary \
-    SQLAlchemy
+    pandas \
+    trino
 
 # ==============================================================================
 # TẢI CÁC THƯ VIỆN JAR CẦN THIẾT CHO SPARK
@@ -32,13 +33,9 @@ RUN curl -o $SPARK_HOME/jars/hadoop-aws-3.3.4.jar \
     && curl -o $SPARK_HOME/jars/aws-java-sdk-bundle-1.12.262.jar \
     https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar
 
-# 2. Thư viện để Spark ghi dữ liệu vào PostgreSQL / PostGIS (JDBC)
-RUN curl -o $SPARK_HOME/jars/postgresql-42.6.0.jar \
-    https://jdbc.postgresql.org/download/postgresql-42.6.0.jar
+
 
 RUN curl -o $SPARK_HOME/jars/delta-spark_2.12-3.2.0.jar \
     https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.2.0/delta-spark_2.12-3.2.0.jar \
     && curl -o $SPARK_HOME/jars/delta-storage-3.2.0.jar \
     https://repo1.maven.org/maven2/io/delta/delta-storage/3.2.0/delta-storage-3.2.0.jar    
-# (Tuỳ chọn) Nếu bạn làm việc với file pcap (Tshark) như trong profile, có thể 
-# bạn sẽ cần tải thêm các thư viện custom ở đây sau này.

@@ -9,7 +9,6 @@ x-airflow-common:
     - AIRFLOW__CORE__EXECUTOR=LocalExecutor
     - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
     - AIRFLOW__CORE__LOAD_EXAMPLES=False
-
     - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
     - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
   volumes:
@@ -20,7 +19,7 @@ x-airflow-common:
       condition: service_healthy
 
 services:
-  # 1. DATABASE CHO AIRFLOW
+  # 1. DATABASE CHO AIRFLOW (Chỉ dùng riêng cho backend của Airflow)
   postgres:
     image: postgres:13
     environment:
@@ -32,7 +31,7 @@ services:
       interval: 5s
       retries: 5
 
-  # 2. KHỞI TẠO AIRFLOW (Tạo tài khoản admin/admin với email cá nhân)
+  # 2. KHỞI TẠO AIRFLOW
   airflow-init:
     <<: *airflow-common
     command: >
@@ -44,7 +43,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # 3. AIRFLOW WEBSERVER (Giao diện Port 8080)
+  # 3. AIRFLOW WEBSERVER
   airflow-webserver:
     <<: *airflow-common
     command: webserver
@@ -62,39 +61,56 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
-  # 5. SPARK MASTER (Tự build)
+  # 5. SPARK MASTER
   spark-master:
     build:
       context: .
       dockerfile: Dockerfile.spark
     environment:
-      # Kích hoạt Delta Lake Catalog cho Master
       - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
       - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
     command: spark-class org.apache.spark.deploy.master.Master -h 0.0.0.0
     ports:
-      - "8081:8080"
+      - "8081:8080" # Web UI của Master
       - "7077:7077"
     volumes:
       - ./spark_scripts:/opt/spark_scripts
 
-  # 6. SPARK WORKER (Tự build)
-  spark-worker:
+  # 6. SPARK WORKER SỐ 1
+  spark-worker-1:
     build:
       context: .
       dockerfile: Dockerfile.spark
+    container_name: mdt_spark_worker_1
     environment:
-      # Kích hoạt Delta Lake Catalog cho Worker
       - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
       - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
-    # Lệnh dưới đây gán Worker vào Master, cấp 2 Cores và 2GB RAM
-    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 4G
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 2G
+    ports:
+      - "8082:8081" # Web UI của Worker 1
     volumes:
       - ./spark_scripts:/opt/spark_scripts
     depends_on:
       - spark-master
 
-  # 9. MINIO (Object Storage giả lập HDFS/S3 cho Data Lake)
+  # 7. SPARK WORKER SỐ 2
+  spark-worker-2:
+    build:
+      context: .
+      dockerfile: Dockerfile.spark
+    container_name: mdt_spark_worker_2
+    environment:
+      - SPARK_SQL_EXTENSIONS=io.delta.sql.DeltaSparkSessionExtension
+      - SPARK_SQL_CATALOG_SPARK_CATALOG=org.apache.spark.sql.delta.catalog.DeltaCatalog
+    command: spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 -c 2 -m 2G
+    ports:
+      - "8083:8081" # Web UI của Worker 2
+    volumes:
+      - ./spark_scripts:/opt/spark_scripts
+    depends_on:
+      - spark-master
+
+  # 8. MINIO (Lakehouse Storage)
   minio:
     image: minio/minio:latest
     container_name: mdt_minio
@@ -102,9 +118,8 @@ services:
       - MINIO_ROOT_USER=admin
       - MINIO_ROOT_PASSWORD=password123
     ports:
-      - "9000:9000" # Port API cho Spark/Flink/Data Lake kết nối
-      - "9001:9001" # Port giao diện Web UI
-    # Chuyển sang chế độ phân tán trên 4 ổ đĩa giả lập từ data1 đến data4
+      - "9000:9000" # Port API
+      - "9001:9001" # Port Web UI
     command: server /data1 /data2 /data3 /data4 --console-address ":9001"
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
@@ -117,17 +132,44 @@ services:
       - minio_data3:/data3
       - minio_data4:/data4
 
-  # 8. POSTGIS (Tầng Data Warehouse lưu dữ liệu không gian)
-  postgis-dw:
-    image: postgis/postgis:14-3.4 # Image đã tích hợp sẵn lõi bản đồ PostGIS
-    container_name: mdt_postgis
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=mdt_db # Tự động tạo sẵn database này khi bật lên
+  # 9. TRINO (The SQL Query Engine)
+  trino:
+    image: trinodb/trino:latest
+    container_name: mdt_trino
     ports:
-      - "5432:5432" # Mở port này để DBeaver/pgAdmin chui vào được
-
+      - "8088:8080"
+    volumes:
+      - ./trino_etc/catalog:/etc/trino/catalog
+    depends_on:
+      - minio
+  # ---------------------------------------------------
+  # HIVE METASTORE (Dùng chung DB với Airflow để tiết kiệm RAM)
+  # ---------------------------------------------------
+  hive-metastore:
+    build:
+      context: .
+      dockerfile: Dockerfile.metastore
+    container_name: mdt_hive_metastore
+    ports:
+      - "9083:9083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+  
+  mdt-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    container_name: mdt_dashboard
+    ports:
+      - "8501:8501"
+    volumes:
+      # Mount chung thư mục spark_scripts để nó đọc được file 7_app_streamlit.py
+      - ./spark_scripts:/opt/spark_scripts
+    depends_on:
+      - trino
 volumes:
   minio_data1:
   minio_data2:

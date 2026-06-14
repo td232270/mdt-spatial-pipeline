@@ -25,6 +25,7 @@ def main():
         .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        .config("spark.hadoop.hive.metastore.uris", "thrift://hive-metastore:9083")
         .getOrCreate()
     )
 
@@ -33,18 +34,18 @@ def main():
     dirty_path = "s3a://silver/dirty_data/" 
     report_path = "s3a://silver/quality_report/"
 
-    print(f"🚀 Khởi động Động cơ Kiểm định Data Quality thực tế bằng GREAT EXPECTATIONS...")
+    print(f" Khởi động Động cơ Kiểm định Data Quality thực tế bằng GREAT EXPECTATIONS...")
 
     try:
         df = spark.read.format("delta").load(input_path) \
                  .filter((F.col("date") == args.date) & (F.col("hour") == args.hour))
     except Exception as e:
-        print(f"⚠️ Không tìm thấy bảng Delta tại {input_path}. Luồng dừng an toàn.")
+        print(f" Không tìm thấy bảng Delta tại {input_path}. Luồng dừng an toàn.")
         sys.exit(0)
 
     total_raw_records = df.count()
     if total_raw_records == 0:
-        print("⚠️ Phân vùng trống. Không có dữ liệu để đánh giá.")
+        print(" Phân vùng trống. Không có dữ liệu để đánh giá.")
         sys.exit(0)
 
     # =================================================================================
@@ -149,7 +150,7 @@ def main():
     if success_rate < THRESHOLD_SCORE:
         raise ValueError(f" CRITICAL DQ BLOCKER: Chất lượng lô dữ liệu giảm sút nghiêm trọng vượt ngưỡng an toàn ({success_rate:.2f}% < {THRESHOLD_SCORE}%). Luồng xử lý bị ngắt để bảo vệ Data Warehouse!")
 
-    print("✅ Task 2: Quy trình kiểm định chất lượng & Khử trùng lặp hoàn tất xuất sắc!")
+    print(" Task 2: Quy trình kiểm định chất lượng & Khử trùng lặp hoàn tất xuất sắc!")
 
 if __name__ == "__main__":
     main()
